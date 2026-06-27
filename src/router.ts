@@ -1,6 +1,18 @@
-import { readFileSync } from "fs";
-import { join } from "path";
-import { parse } from "yaml";
+/**
+ * Legacy router module — delegates to unified pipeline.
+ * Kept for backward compatibility with proxy, CLI, and existing tests.
+ */
+import {
+  loadPipelineConfig,
+  getPipelineConfig,
+  resetPipelineConfig,
+  routeLegacyFeatures,
+  escalateModel,
+  getModelId,
+  type LegacyRequestFeatures,
+} from "./pipeline/routing-pipeline.js";
+import { extractFeatures } from "./pipeline/feature-extractor.js";
+import { matchConfigRules } from "./pipeline/config-rules.js";
 
 export interface RoutingRule {
   name: string;
@@ -14,12 +26,7 @@ export interface Config {
   escalation: { enabled: boolean; max_depth: number; triggers: string[] };
 }
 
-export interface RequestFeatures {
-  promptTokens: number;
-  toolCount: number;
-  fileCount: number;
-  hasToolUse: boolean;
-}
+export type RequestFeatures = LegacyRequestFeatures;
 
 export interface RoutingDecision {
   model: string;
@@ -28,53 +35,48 @@ export interface RoutingDecision {
   confidence: number;
 }
 
-const ESCALATION_ORDER = ["haiku", "sonnet", "opus"];
-
-let config: Config | null = null;
-
 export function loadConfig(path?: string): Config {
-  const configPath = path ?? join(import.meta.dirname, "..", "config.yaml");
-  const raw = readFileSync(configPath, "utf-8");
-  config = parse(raw) as Config;
-  return config;
+  const cfg = loadPipelineConfig(path);
+  return cfg as Config;
 }
 
 export function getConfig(): Config {
-  if (!config) return loadConfig();
-  return config;
+  return getPipelineConfig() as Config;
 }
 
-export function route(features: RequestFeatures): RoutingDecision {
-  const cfg = getConfig();
+export { resetPipelineConfig };
 
-  for (const rule of cfg.rules) {
-    if (matchesRule(rule, features)) {
-      return {
-        model: rule.model,
-        modelId: cfg.models[rule.model].id,
-        rule: rule.name,
-        confidence: rule.name === "default" ? 0.5 : 0.8,
-      };
-    }
+/** Synchronous route using config rules (for proxy and legacy tests) */
+export function route(features: RequestFeatures): RoutingDecision {
+  const config = getPipelineConfig();
+  const prompt = features.prompt ?? " ".repeat(features.promptTokens * 4);
+  const featureVector = extractFeatures({
+    prompt,
+    toolCount: features.toolCount,
+    fileCount: features.fileCount,
+    hasToolUse: features.hasToolUse,
+  });
+
+  const match = matchConfigRules(featureVector, config);
+  if (match) {
+    return {
+      model: match.model,
+      modelId: getModelId(match.model, config),
+      rule: match.rule,
+      confidence: match.confidence,
+    };
   }
 
-  return { model: "sonnet", modelId: cfg.models.sonnet.id, rule: "fallback", confidence: 0.5 };
+  return {
+    model: "sonnet",
+    modelId: getModelId("sonnet", config),
+    rule: "fallback",
+    confidence: 0.5,
+  };
 }
 
 export function escalate(currentModel: string): string | null {
-  const idx = ESCALATION_ORDER.indexOf(currentModel);
-  if (idx === -1 || idx >= ESCALATION_ORDER.length - 1) return null;
-  return ESCALATION_ORDER[idx + 1];
+  return escalateModel(currentModel as "haiku" | "sonnet" | "opus");
 }
 
-function matchesRule(rule: RoutingRule, features: RequestFeatures): boolean {
-  const c = rule.conditions;
-  if (!c) return true;
-
-  if (c.prompt_tokens_lt && features.promptTokens >= (c.prompt_tokens_lt as number)) return false;
-  if (c.no_tool_use && features.hasToolUse) return false;
-  if (c.tool_count_gt && features.toolCount <= (c.tool_count_gt as number)) return false;
-  if (c.file_count_gt && features.fileCount <= (c.file_count_gt as number)) return false;
-
-  return true;
-}
+export { routeLegacyFeatures as routeAsync };

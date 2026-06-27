@@ -3,6 +3,7 @@ import httpProxy from "http-proxy";
 import { route, type RequestFeatures } from "./router.js";
 import { logDecision, logOutcome, hashPrompt } from "./logger.js";
 import { getConfig } from "./router.js";
+import { extractFeatures } from "./pipeline/feature-extractor.js";
 
 const ANTHROPIC_API = "https://api.anthropic.com";
 const PORT = 8080;
@@ -19,25 +20,25 @@ export function startProxy(port = PORT) {
 
   const server = http.createServer(async (req, res) => {
     if (req.method !== "POST" || !req.url?.includes("/messages")) {
-      // Pass through non-message requests
       proxy.web(req, res, { target: ANTHROPIC_API });
       return;
     }
 
     let body = "";
-    req.on("data", chunk => body += chunk);
+    req.on("data", (chunk) => (body += chunk));
     req.on("end", async () => {
       try {
         const payload: AnthropicRequest = JSON.parse(body);
-
-        // Extract features
-        const features = extractFeatures(payload);
-
-        // Route
+        const prompt = payload.messages.map((m) => m.content).join("\n");
+        const features = extractProxyFeatures(payload, prompt);
         const decision = route(features);
+        const featureVector = extractFeatures({
+          prompt,
+          toolCount: features.toolCount,
+          fileCount: features.fileCount,
+          hasToolUse: features.hasToolUse,
+        });
 
-        // Log decision
-        const prompt = payload.messages.map(m => m.content).join("\n");
         const logged = logDecision({
           promptHash: hashPrompt(prompt),
           promptTokens: features.promptTokens,
@@ -45,16 +46,15 @@ export function startProxy(port = PORT) {
           ruleMatched: decision.rule,
           escalatedFrom: null,
           confidence: decision.confidence,
+          features: featureVector,
+          strategy: "config-rules",
         });
 
         console.log(`[Router] ${decision.model} (${decision.rule}) for ${features.promptTokens} tokens`);
 
-        // Modify request to use selected model
         payload.model = decision.modelId;
-
         const startTime = Date.now();
 
-        // Forward modified request
         const proxyReq = http.request(
           {
             hostname: "api.anthropic.com",
@@ -67,17 +67,18 @@ export function startProxy(port = PORT) {
           },
           (proxyRes) => {
             let responseBody = "";
-            proxyRes.on("data", chunk => responseBody += chunk);
+            proxyRes.on("data", (chunk) => (responseBody += chunk));
             proxyRes.on("end", () => {
               const latency = Date.now() - startTime;
 
-              // Log outcome
               try {
                 const response = JSON.parse(responseBody);
                 const tokensUsed = response.usage?.output_tokens || 0;
                 const cfg = getConfig();
                 const modelCfg = cfg.models[decision.model];
                 const costUsd = (tokensUsed / 1000) * modelCfg.cost_per_1k_output;
+
+                const executionHealth = proxyRes.statusCode === 200 ? "healthy" : "failed";
 
                 logOutcome({
                   decisionId: logged.id,
@@ -86,6 +87,8 @@ export function startProxy(port = PORT) {
                   status: proxyRes.statusCode === 200 ? "success" : "error",
                   retries: 0,
                   costUsd,
+                  executionHealth,
+                  taskQuality: "unknown",
                 });
 
                 console.log(`[Router] ✓ ${tokensUsed} tokens, ${latency}ms, $${costUsd.toFixed(4)}`);
@@ -93,11 +96,10 @@ export function startProxy(port = PORT) {
                 console.error("[Router] Failed to log outcome:", e);
               }
 
-              // Forward response
               res.writeHead(proxyRes.statusCode || 200, proxyRes.headers);
               res.end(responseBody);
             });
-          }
+          },
         );
 
         proxyReq.on("error", (err) => {
@@ -108,7 +110,6 @@ export function startProxy(port = PORT) {
 
         proxyReq.write(JSON.stringify(payload));
         proxyReq.end();
-
       } catch (err) {
         console.error("[Router] Request processing error:", err);
         res.writeHead(500);
@@ -125,19 +126,15 @@ export function startProxy(port = PORT) {
   return server;
 }
 
-function extractFeatures(payload: AnthropicRequest): RequestFeatures {
-  const messages = payload.messages || [];
-  const promptText = messages.map(m => m.content).join("\n");
-  const promptTokens = Math.ceil(promptText.length / 4); // rough estimate
-
+function extractProxyFeatures(payload: AnthropicRequest, promptText: string): RequestFeatures {
+  const promptTokens = Math.ceil(promptText.length / 4);
   const tools = payload.tools || [];
   const toolCount = tools.length;
-
-  // Count file references (heuristic: look for file paths)
   const fileMatches = promptText.match(/\b[\w\-./]+\.(ts|js|py|go|java|tsx|jsx)\b/g);
   const fileCount = fileMatches ? new Set(fileMatches).size : 0;
 
   return {
+    prompt: promptText,
     promptTokens,
     toolCount,
     fileCount,
@@ -145,7 +142,6 @@ function extractFeatures(payload: AnthropicRequest): RequestFeatures {
   };
 }
 
-// CLI usage
 if (import.meta.url === `file://${process.argv[1]}`) {
   const port = parseInt(process.argv[2] || String(PORT));
   startProxy(port);

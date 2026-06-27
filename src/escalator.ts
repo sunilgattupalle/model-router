@@ -1,5 +1,6 @@
 import { escalate, getConfig } from "./router.js";
 import { logDecision, logOutcome, hashPrompt, type Decision } from "./logger.js";
+import { extractFeatures } from "./pipeline/feature-extractor.js";
 
 export interface EscalationResult {
   finalModel: string;
@@ -23,13 +24,18 @@ export async function executeWithEscalation(
     const modelConfig = cfg.models[currentModel];
     if (!modelConfig) break;
 
+    const features = extractFeatures({ prompt, priorFailedAttempts: attempt });
+
     const decision = logDecision({
       promptHash: hashPrompt(prompt),
-      promptTokens: prompt.length / 4,
+      promptTokens: features.estimatedTokens,
       modelSelected: currentModel,
       ruleMatched: attempt === 0 ? "initial" : "escalation",
       escalatedFrom: attempt > 0 ? escalations[escalations.length - 1] : null,
       confidence: attempt === 0 ? 0.8 : 0.6,
+      parentAttemptId: attempt > 0 ? undefined : undefined,
+      features,
+      strategy: attempt === 0 ? "escalator-initial" : "escalator-retry",
     });
 
     const result = await execute(modelConfig.id);
@@ -44,6 +50,8 @@ export async function executeWithEscalation(
       status: result.success ? "success" : attempt < maxDepth ? "escalated" : "error",
       retries: attempt,
       costUsd,
+      executionHealth: result.success ? "healthy" : "failed",
+      taskQuality: result.success ? "unknown" : "rejected",
     });
 
     if (result.success) {

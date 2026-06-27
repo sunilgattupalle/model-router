@@ -2,8 +2,9 @@
 import { readFileSync, existsSync } from "fs";
 import { join } from "path";
 import { parse as parseYaml } from "yaml";
+import { findDecisionForOutcome, logOutcome } from "./logger.js";
 import { getDb } from "./db.js";
-import { logOutcome } from "./logger.js";
+import { scoreOutcome, toLegacyStatus } from "./pipeline/outcome-scoring.js";
 
 interface StopHookInput {
   stop_reason: "end_turn" | "tool_use" | "max_tokens";
@@ -12,6 +13,7 @@ interface StopHookInput {
   session_id: string;
   transcript_path: string;
   hook_event_name: string;
+  turn_id?: string;
 }
 
 interface TranscriptEntry {
@@ -24,14 +26,6 @@ interface TranscriptEntry {
   };
   tool_use_id?: string;
   tool_result?: { success?: boolean; error?: string };
-}
-
-function getLastDecision(): { id: string; model_selected: string; timestamp: number } | null {
-  const db = getDb();
-  const row = db.prepare(
-    "SELECT id, model_selected, timestamp FROM decisions ORDER BY timestamp DESC LIMIT 1"
-  ).get() as { id: string; model_selected: string; timestamp: number } | undefined;
-  return row || null;
 }
 
 function analyzeTranscript(transcriptPath: string): {
@@ -89,20 +83,8 @@ function analyzeTranscript(transcriptPath: string): {
   return result;
 }
 
-function scoreOutcome(
-  stopReason: string,
-  error: string | undefined,
-  transcript: ReturnType<typeof analyzeTranscript>
-): "success" | "error" | "partial" {
-  if (error) return "error";
-  if (stopReason === "max_tokens") return "partial";
-  if (transcript.toolFailures > 0 && transcript.toolFailures >= transcript.toolCalls * 0.5) return "error";
-  return "success";
-}
-
-function recordFailurePattern(model: string, status: string): void {
+function recordModelPerformance(model: string, executionHealth: string): void {
   const db = getDb();
-
   db.exec(`
     CREATE TABLE IF NOT EXISTS model_performance (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -112,10 +94,11 @@ function recordFailurePattern(model: string, status: string): void {
       prompt_category TEXT
     )
   `);
-
-  db.prepare(
-    "INSERT INTO model_performance (timestamp, model, status) VALUES (?, ?, ?)"
-  ).run(Date.now(), model, status);
+  db.prepare("INSERT INTO model_performance (timestamp, model, status) VALUES (?, ?, ?)").run(
+    Date.now(),
+    model,
+    executionHealth,
+  );
 }
 
 function main() {
@@ -125,38 +108,41 @@ function main() {
   process.stdin.on("end", () => {
     try {
       const hookData: StopHookInput = JSON.parse(input);
-      const lastDecision = getLastDecision();
 
-      if (!lastDecision) {
+      // Correlate by session_id + turn_id, not "most recent decision"
+      const decision = findDecisionForOutcome(hookData.session_id, hookData.turn_id);
+
+      if (!decision) {
         process.stdout.write(JSON.stringify({ continue: true }));
         return;
       }
 
-      // Only process recent decisions (within last 5 minutes)
-      if (Date.now() - lastDecision.timestamp > 5 * 60 * 1000) {
+      if (Date.now() - decision.timestamp > 5 * 60 * 1000) {
         process.stdout.write(JSON.stringify({ continue: true }));
         return;
       }
 
       const transcript = analyzeTranscript(hookData.transcript_path);
-      const status = scoreOutcome(hookData.stop_reason, hookData.error, transcript);
+      const outcomeSignals = scoreOutcome(hookData.stop_reason, hookData.error, transcript);
+      const legacyStatus = toLegacyStatus(outcomeSignals);
 
-      // Log outcome
       const config = getModelConfig();
-      const costPerToken = config[lastDecision.model_selected]?.cost_per_1k_output || 0.015;
+      const costPerToken = config[decision.modelSelected]?.cost_per_1k_output || 0.015;
       const costUsd = (transcript.estimatedOutputTokens / 1000) * costPerToken;
 
       logOutcome({
-        decisionId: lastDecision.id,
+        decisionId: decision.id,
         tokensUsed: transcript.estimatedOutputTokens,
-        latencyMs: Date.now() - lastDecision.timestamp,
-        status: status === "partial" ? "error" : status,
+        latencyMs: Date.now() - decision.timestamp,
+        status: legacyStatus,
         retries: 0,
         costUsd,
+        executionHealth: outcomeSignals.executionHealth,
+        taskQuality: outcomeSignals.taskQuality,
+        qualitySignals: outcomeSignals.signals,
       });
 
-      // Track model performance for adaptive routing
-      recordFailurePattern(lastDecision.model_selected, status);
+      recordModelPerformance(decision.modelSelected, outcomeSignals.executionHealth);
 
       process.stdout.write(JSON.stringify({ continue: true }));
     } catch {

@@ -1,7 +1,11 @@
+import type { PipelineConfig } from "../pipeline/types.js";
+import { extractFeaturesFromPrompt } from "../pipeline/feature-extractor.js";
+
 export interface RoutingDecision {
   model: "haiku" | "sonnet" | "opus";
   reasoning: string;
   confidence: number;
+  rule?: string;
 }
 
 export interface PromptFeatures {
@@ -11,32 +15,20 @@ export interface PromptFeatures {
   hasActionVerb: boolean;
   hasComplexSignal: boolean;
   estimatedTokens: number;
+  toolCount: number;
+  fileCount: number;
+  hasToolUse: boolean;
+  priorFailedAttempts: number;
+  values: number[];
+  names: string[];
 }
 
 export abstract class RoutingStrategy {
   abstract name: string;
-  abstract route(features: PromptFeatures): Promise<RoutingDecision>;
+  abstract route(features: PromptFeatures, config?: PipelineConfig): Promise<RoutingDecision>;
 }
 
+/** @deprecated Use pipeline extractFeatures */
 export function extractFeatures(prompt: string): PromptFeatures {
-  const lower = prompt.toLowerCase();
-  const wordCount = prompt.split(/\s+/).length;
-
-  const questionWords = ["what", "how", "why", "where", "when", "which", "is", "are", "can", "does", "do"];
-  const hasQuestion = questionWords.some((q) => new RegExp(`\\b${q}\\b`).test(lower));
-
-  const actionVerbs = ["add", "update", "fix", "create", "implement", "build", "change", "modify", "write"];
-  const hasActionVerb = actionVerbs.some((v) => lower.includes(v));
-
-  const complexSignals = ["refactor", "architect", "design", "security", "performance", "migrate", "complex"];
-  const hasComplexSignal = complexSignals.some((s) => lower.includes(s));
-
-  return {
-    prompt,
-    wordCount,
-    hasQuestion,
-    hasActionVerb,
-    hasComplexSignal,
-    estimatedTokens: Math.ceil(prompt.length / 4),
-  };
+  return extractFeaturesFromPrompt(prompt);
 }
