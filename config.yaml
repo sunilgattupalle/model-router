@@ -33,6 +33,9 @@ routing:
   # For llm-routing only:
   # llm_api_key: YOUR_API_KEY
   # llm_endpoint: https://api.anthropic.com/v1/messages
+  # Shadow strategies log alternate decisions without affecting execution:
+  # shadow_strategies:
+  #   - ml-classifier
 
 escalation:
   enabled: true

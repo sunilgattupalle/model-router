@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { getDb } from "./db.js";
 import { MLClassifierStrategy } from "./strategies/ml-classifier.js";
-import { extractFeatures } from "./strategies/base.js";
+import { extractFeaturesFromPrompt } from "./pipeline/feature-extractor.js";
 
 interface ValidationResult {
   accuracy: number;
@@ -73,14 +73,11 @@ async function validateClassifier(): Promise<ValidationResult> {
     const hasAction = row.rule_matched.includes("action");
     const hasComplex = row.rule_matched.includes("complex");
 
-    const features = {
-      prompt: "",
-      wordCount: Math.ceil(row.prompt_tokens / 0.75),
-      hasQuestion,
-      hasActionVerb: hasAction,
-      hasComplexSignal: hasComplex,
-      estimatedTokens: row.prompt_tokens,
-    };
+    const features = extractFeaturesFromPrompt(
+      hasComplex ? "refactor complex system" : hasAction ? "implement feature" : hasQuestion ? "what is this?" : "task",
+    );
+    features.estimatedTokens = row.prompt_tokens;
+    features.values[4] = row.prompt_tokens / 1000;
 
     const prediction = await classifier.route(features);
     const actual = row.model_selected;

@@ -11,7 +11,7 @@ export class LLMRoutingStrategy extends RoutingStrategy {
     this.endpoint = endpoint || "https://api.anthropic.com/v1/messages";
   }
 
-  async route(features: PromptFeatures): Promise<RoutingDecision> {
+  async route(features: PromptFeatures, _config?: import("../pipeline/types.js").PipelineConfig): Promise<RoutingDecision> {
     try {
       const response = await this.callLLM(features.prompt);
       return this.parseResponse(response);
