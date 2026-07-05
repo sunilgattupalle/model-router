@@ -60,7 +60,8 @@ export function startProxy(port = PORT) {
             isStreaming,
             res,
             startTime,
-            cfg.region || "us-east-1"
+            cfg.region || "us-east-1",
+            (cfg as any).aws_profile
           );
         } else {
           await handleAnthropicRequest(
@@ -97,7 +98,8 @@ async function handleBedrockRequest(
   isStreaming: boolean,
   res: http.ServerResponse,
   startTime: number,
-  region: string
+  region: string,
+  awsProfile?: string
 ) {
   try {
     const result = await invokeBedrockModel(
@@ -110,7 +112,8 @@ async function handleBedrockRequest(
         system: payload.system,
       },
       region,
-      isStreaming
+      isStreaming,
+      awsProfile
     );
 
     const latency = Date.now() - startTime;

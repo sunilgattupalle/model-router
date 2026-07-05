@@ -2,9 +2,13 @@ import AnthropicBedrock from "@anthropic-ai/bedrock-sdk";
 
 let client: AnthropicBedrock | null = null;
 
-export function getBedrockClient(region: string): AnthropicBedrock {
+export function getBedrockClient(region: string, awsProfile?: string): AnthropicBedrock {
   if (!client) {
-    client = new AnthropicBedrock({ awsRegion: region });
+    const config: any = { awsRegion: region };
+    if (awsProfile) {
+      config.awsProfile = awsProfile;
+    }
+    client = new AnthropicBedrock(config);
   }
   return client;
 }
@@ -19,9 +23,10 @@ export async function invokeBedrockModel(
     system?: string;
   },
   region: string,
-  isStreaming: boolean
+  isStreaming: boolean,
+  awsProfile?: string
 ) {
-  const client = getBedrockClient(region);
+  const client = getBedrockClient(region, awsProfile);
 
   if (isStreaming) {
     return client.messages.stream({
