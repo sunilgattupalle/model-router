@@ -1,22 +1,22 @@
-backend: bedrock  # Options: anthropic, bedrock, vertex
-region: us-east-1  # For Bedrock
+backend: anthropic  # Options: anthropic, bedrock, vertex
+region: us-west-2  # For Bedrock
 
 models:
   haiku:
     anthropic: claude-haiku-4-5-20251001
-    bedrock: us.anthropic.claude-haiku-4-5-20251001
+    bedrock: anthropic.claude-haiku-4-5-20251001-v1:0
     vertex: claude-3-5-haiku@20241022
     cost_per_1k_input: 0.001
     cost_per_1k_output: 0.005
   sonnet:
     anthropic: claude-sonnet-4-5-20250929
-    bedrock: us.anthropic.claude-sonnet-4-6
+    bedrock: anthropic.claude-sonnet-4-6
     vertex: claude-3-5-sonnet@20241022
     cost_per_1k_input: 0.003
     cost_per_1k_output: 0.015
   opus:
     anthropic: claude-opus-4-6
-    bedrock: us.anthropic.claude-opus-4-6
+    bedrock: anthropic.claude-opus-4-6-v1
     vertex: claude-3-opus@20240229
     cost_per_1k_input: 0.015
     cost_per_1k_output: 0.075
