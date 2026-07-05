@@ -11,6 +11,11 @@ export interface Decision {
   ruleMatched: string;
   escalatedFrom: string | null;
   confidence: number;
+  strategyWinner?: string | null;
+  strategyConfidenceMl?: number | null;
+  strategyConfidenceRule?: number | null;
+  userId?: string | null;
+  projectId?: string | null;
 }
 
 export interface Outcome {
@@ -31,8 +36,8 @@ export function logDecision(params: Omit<Decision, "id" | "timestamp">): Decisio
 
   const db = getDb();
   db.prepare(`
-    INSERT INTO decisions (id, timestamp, prompt_hash, prompt_tokens, model_selected, rule_matched, escalated_from, confidence)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO decisions (id, timestamp, prompt_hash, prompt_tokens, model_selected, rule_matched, escalated_from, confidence, strategy_winner, strategy_confidence_ml, strategy_confidence_rule, user_id, project_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     decision.id,
     decision.timestamp,
@@ -42,6 +47,11 @@ export function logDecision(params: Omit<Decision, "id" | "timestamp">): Decisio
     decision.ruleMatched,
     decision.escalatedFrom,
     decision.confidence,
+    decision.strategyWinner ?? null,
+    decision.strategyConfidenceMl ?? null,
+    decision.strategyConfidenceRule ?? null,
+    decision.userId ?? null,
+    decision.projectId ?? null,
   );
 
   return decision;
@@ -59,6 +69,28 @@ export function logOutcome(outcome: Outcome): void {
     outcome.status,
     outcome.retries,
     outcome.costUsd,
+  );
+}
+
+export function logFeedback(params: {
+  decisionId: string;
+  signal: "escalation" | "rerun" | "judge" | "explicit";
+  value: -1 | 0 | 1;
+  correctTier?: string;
+  metadata?: Record<string, unknown>;
+}): void {
+  const db = getDb();
+  db.prepare(`
+    INSERT INTO feedback (id, decision_id, timestamp, signal, value, correct_tier, metadata)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    randomUUID(),
+    params.decisionId,
+    Date.now(),
+    params.signal,
+    params.value,
+    params.correctTier ?? null,
+    params.metadata ? JSON.stringify(params.metadata) : null,
   );
 }
 

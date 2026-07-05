@@ -1,253 +1,183 @@
-#!/usr/bin/env node
+#!/usr/bin/env tsx
+/**
+ * Generates models/baseline.json from labeled training cases.
+ * Uses the same 13-feature vector as MLClassifierStrategy.
+ * Run after any change to the feature vector or training set.
+ *
+ * Usage: npm run generate-baseline
+ */
+
 import { writeFileSync } from "fs";
 import { join } from "path";
+import { extractFeatures } from "./strategies/base.js";
+import type { PromptFeatures } from "./strategies/base.js";
 
-interface SyntheticSample {
-  prompt: string;
-  model: "haiku" | "sonnet" | "opus";
-  reasoning: string;
-}
-
-const syntheticSamples: SyntheticSample[] = [
-  // Haiku: Questions and simple queries
-  { prompt: "what is the difference between const and let", model: "haiku", reasoning: "simple question" },
-  { prompt: "how do I check if a file exists", model: "haiku", reasoning: "simple question" },
-  { prompt: "explain what this function does", model: "haiku", reasoning: "simple explanation" },
-  { prompt: "why is this failing", model: "haiku", reasoning: "simple question" },
-  { prompt: "can you show me the syntax", model: "haiku", reasoning: "simple question" },
-  { prompt: "list all the files in src", model: "haiku", reasoning: "simple task" },
-  { prompt: "describe the architecture", model: "haiku", reasoning: "simple explanation" },
-  { prompt: "where is the config file", model: "haiku", reasoning: "simple question" },
-  { prompt: "when should I use this pattern", model: "haiku", reasoning: "simple question" },
-  { prompt: "which approach is better", model: "haiku", reasoning: "simple question" },
-  { prompt: "hello", model: "haiku", reasoning: "greeting" },
-  { prompt: "thanks", model: "haiku", reasoning: "acknowledgment" },
-  { prompt: "is this correct", model: "haiku", reasoning: "simple question" },
-  { prompt: "does this make sense", model: "haiku", reasoning: "simple question" },
-  { prompt: "what does this error mean", model: "haiku", reasoning: "simple question" },
-
-  // Sonnet: Standard coding tasks
-  { prompt: "add a new endpoint for user authentication", model: "sonnet", reasoning: "standard feature" },
-  { prompt: "fix the bug in the login flow", model: "sonnet", reasoning: "bug fix" },
-  { prompt: "update the validation logic to handle edge cases", model: "sonnet", reasoning: "enhancement" },
-  { prompt: "create a new component for the dashboard", model: "sonnet", reasoning: "new component" },
-  { prompt: "implement pagination for the user list", model: "sonnet", reasoning: "feature implementation" },
-  { prompt: "write tests for the authentication module", model: "sonnet", reasoning: "testing" },
-  { prompt: "modify the database query to include filters", model: "sonnet", reasoning: "modification" },
-  { prompt: "change the error handling to be more robust", model: "sonnet", reasoning: "improvement" },
-  { prompt: "build a form validator", model: "sonnet", reasoning: "new utility" },
-  { prompt: "remove the deprecated API calls", model: "sonnet", reasoning: "cleanup" },
-  { prompt: "add logging to the payment processing", model: "sonnet", reasoning: "enhancement" },
-  { prompt: "configure the CI pipeline for staging", model: "sonnet", reasoning: "configuration" },
-  { prompt: "setup the development environment", model: "sonnet", reasoning: "setup" },
-  { prompt: "install the required dependencies", model: "sonnet", reasoning: "setup" },
-  { prompt: "move the utility functions to a shared module", model: "sonnet", reasoning: "refactor" },
-  { prompt: "delete the unused code in the helpers file", model: "sonnet", reasoning: "cleanup" },
-  { prompt: "write a script to migrate the data", model: "sonnet", reasoning: "scripting" },
-  { prompt: "add error boundaries to the React components", model: "sonnet", reasoning: "enhancement" },
-  { prompt: "implement caching for the API responses", model: "sonnet", reasoning: "optimization" },
-  { prompt: "update the README with setup instructions", model: "sonnet", reasoning: "documentation" },
-
-  // Opus: Complex, architectural, security tasks
-  { prompt: "refactor the entire authentication system to use OAuth2", model: "opus", reasoning: "major refactor" },
-  { prompt: "architect a microservices solution for the payment system", model: "opus", reasoning: "architecture" },
-  { prompt: "design a scalable solution for real-time notifications", model: "opus", reasoning: "system design" },
-  { prompt: "security review of the API authentication flow", model: "opus", reasoning: "security review" },
-  { prompt: "analyze the performance bottlenecks across the codebase", model: "opus", reasoning: "performance analysis" },
-  { prompt: "migrate the monolith to a distributed architecture", model: "opus", reasoning: "migration" },
-  { prompt: "plan the implementation of multi-tenancy", model: "opus", reasoning: "planning" },
-  { prompt: "implement a complex distributed transaction system", model: "opus", reasoning: "complex implementation" },
-  { prompt: "build the entire backend from scratch", model: "opus", reasoning: "ground-up build" },
-  { prompt: "refactor the data layer to support sharding", model: "opus", reasoning: "major refactor" },
-  { prompt: "design the CI/CD pipeline for multi-region deployment", model: "opus", reasoning: "architecture" },
-  { prompt: "code review the entire codebase for security issues", model: "opus", reasoning: "code review" },
-  { prompt: "architect the event-driven system for order processing", model: "opus", reasoning: "architecture" },
-  { prompt: "analyze the entire system for scaling bottlenecks", model: "opus", reasoning: "analysis" },
-  { prompt: "refactor the authentication to support SSO and MFA", model: "opus", reasoning: "complex refactor" },
-  { prompt: "design a fault-tolerant distributed cache", model: "opus", reasoning: "system design" },
-  { prompt: "implement zero-downtime deployment strategy", model: "opus", reasoning: "complex implementation" },
-  { prompt: "security audit of the entire application", model: "opus", reasoning: "security audit" },
-  { prompt: "optimize the database schema for 10x traffic", model: "opus", reasoning: "performance" },
-  { prompt: "architect the data pipeline for real-time analytics", model: "opus", reasoning: "architecture" },
+const FEATURE_NAMES = [
+  "wordCount", "hasQuestion", "hasActionVerb", "hasComplexSignal", "estimatedTokens",
+  "hasEditTool", "hasBashTool", "toolCount", "turnDepth", "priorToolCallCount",
+  "maxTokensRequested", "hasErrorOutput", "fileCount",
 ];
 
-interface TrainingFeatures {
-  wordCount: number;
-  hasQuestion: number;
-  hasActionVerb: number;
-  hasComplexSignal: number;
-  estimatedTokens: number;
+interface TrainingCase {
+  prompt: string;
+  tools?: string[];
+  maxTokens?: number;
+  priorToolCalls?: number;
+  hasErrorOutput?: boolean;
+  label: 0 | 1 | 2;
 }
 
-function extractTrainingFeatures(prompt: string): TrainingFeatures {
-  const lower = prompt.toLowerCase();
-  const wordCount = prompt.split(/\s+/).length;
+const TRAINING_CASES: TrainingCase[] = [
+  // Haiku (0) — questions and short lookups
+  { prompt: "what is recursion", label: 0 },
+  { prompt: "what does the map function do in JavaScript", label: 0 },
+  { prompt: "what is the difference between == and ===", label: 0 },
+  { prompt: "what HTTP status code means not found", label: 0 },
+  { prompt: "how does async/await work", label: 0 },
+  { prompt: "explain what this function returns", label: 0 },
+  { prompt: "what is a closure", label: 0 },
+  { prompt: "hi", label: 0 },
+  { prompt: "what is the time complexity of quicksort", label: 0 },
+  { prompt: "explain the difference between null and undefined", label: 0 },
+  { prompt: "what does REST stand for", label: 0 },
+  { prompt: "how do I center a div in CSS", label: 0 },
+  { prompt: "what is the difference between const and let", label: 0 },
+  { prompt: "how do I check if a file exists", label: 0 },
+  { prompt: "why is this failing", label: 0 },
+  { prompt: "where is the config file", label: 0 },
 
-  const questionWords = ["what", "how", "why", "where", "when", "which", "is", "are", "can", "does", "do"];
-  const hasQuestion = questionWords.some((q) => new RegExp(`\\b${q}\\b`).test(lower)) ? 1 : 0;
+  // Sonnet (1) — standard coding tasks with tools
+  { prompt: "add a unit test for the login function", tools: ["str_replace_editor"], label: 1 },
+  { prompt: "fix the bug on line 42 where the null check is missing", tools: ["str_replace_editor"], label: 1 },
+  { prompt: "implement a debounce function", tools: ["str_replace_editor"], label: 1 },
+  { prompt: "update the API handler to return 404 when user not found", tools: ["str_replace_editor"], label: 1 },
+  { prompt: "write a migration to add an index on the users.email column", tools: ["str_replace_editor"], label: 1 },
+  { prompt: "add error handling to this function", tools: ["str_replace_editor"], label: 1 },
+  { prompt: "create a new React component for the user profile page", tools: ["str_replace_editor"], label: 1 },
+  { prompt: "change the button color to blue", tools: ["str_replace_editor"], label: 1 },
+  { prompt: "fix the failing test", tools: ["bash"], label: 1 },
+  { prompt: "run the tests and fix any failures", tools: ["bash", "str_replace_editor"], label: 1 },
+  { prompt: "fix the null pointer exception in the stack trace", tools: ["bash"], hasErrorOutput: true, label: 1 },
+  { prompt: "add pagination to the users list endpoint", tools: ["str_replace_editor"], label: 1 },
+  { prompt: "update the README with setup instructions", tools: ["str_replace_editor"], label: 1 },
+  { prompt: "rename the variable from temp to userId", tools: ["str_replace_editor"], label: 1 },
+  { prompt: "add a loading spinner to the dashboard", tools: ["str_replace_editor"], label: 1 },
+  { prompt: "add a new endpoint for user authentication", tools: ["str_replace_editor"], label: 1 },
+  { prompt: "implement caching for the API responses", tools: ["str_replace_editor"], label: 1 },
 
-  const actionVerbs = ["add", "update", "fix", "create", "implement", "build", "change", "modify", "write", "remove", "delete", "move", "configure", "setup", "install"];
-  const hasActionVerb = actionVerbs.some((v) => lower.includes(v)) ? 1 : 0;
+  // Opus (2) — complex architecture, security, deep sessions
+  { prompt: "refactor the entire auth module to use JWT with refresh tokens", tools: ["str_replace_editor"], label: 2 },
+  { prompt: "design a rate limiting system for our API that works across multiple instances", label: 2 },
+  { prompt: "security review this authentication flow and identify vulnerabilities", label: 2 },
+  { prompt: "analyze why our p99 latency spikes every hour and propose a fix", label: 2 },
+  { prompt: "architect a migration from our monolith to microservices", label: 2 },
+  { prompt: "code review this PR and identify any issues", label: 2 },
+  { prompt: "refactor the database layer to support multi-tenancy", tools: ["str_replace_editor"], label: 2 },
+  { prompt: "complex performance optimization across the entire rendering pipeline", tools: ["str_replace_editor"], label: 2 },
+  { prompt: "update the next file", tools: ["str_replace_editor"], priorToolCalls: 6, label: 2 },
+  { prompt: "update auth.ts and fix auth.test.ts and user.test.ts and session.ts", tools: ["str_replace_editor"], label: 2 },
+  { prompt: "design the schema for a multi-tenant SaaS billing system", label: 2 },
+  { prompt: "migrate the entire test suite from Jest to Vitest", tools: ["str_replace_editor"], label: 2 },
+  { prompt: "architect the event-driven system for order processing", label: 2 },
+  { prompt: "security audit of the entire application", label: 2 },
+];
 
-  const complexSignals = ["refactor", "architect", "design", "security", "performance", "migrate", "complex", "analyze", "review", "audit", "optimize", "distributed", "scalable"];
-  const hasComplexSignal = complexSignals.some((s) => lower.includes(s)) ? 1 : 0;
-
-  return {
-    wordCount: wordCount / 100, // normalized
-    hasQuestion,
-    hasActionVerb,
-    hasComplexSignal,
-    estimatedTokens: Math.ceil(prompt.length / 4) / 1000, // normalized
-  };
+function featurize(f: PromptFeatures): number[] {
+  return [
+    f.wordCount / 100,
+    f.hasQuestion ? 1 : 0,
+    f.hasActionVerb ? 1 : 0,
+    f.hasComplexSignal ? 1 : 0,
+    f.estimatedTokens / 1000,
+    f.hasEditTool ? 1 : 0,
+    f.hasBashTool ? 1 : 0,
+    Math.min(f.toolCount, 10) / 10,
+    Math.min(f.turnDepth, 10) / 10,
+    Math.min(f.priorToolCallCount, 20) / 20,
+    f.maxTokensRequested / 8096,
+    f.hasErrorOutput ? 1 : 0,
+    Math.min(f.fileCount, 10) / 10,
+  ];
 }
 
-interface TrainingData {
-  samples: Array<{
-    prompt: string;
-    features: TrainingFeatures;
-    label: 0 | 1 | 2; // 0=haiku, 1=sonnet, 2=opus
-    reasoning: string;
-  }>;
-  metadata: {
-    totalSamples: number;
-    distribution: { haiku: number; sonnet: number; opus: number };
-    generatedAt: string;
-  };
+function softmax(scores: number[]): number[] {
+  const exp = scores.map(Math.exp);
+  const sum = exp.reduce((a, b) => a + b, 0);
+  return exp.map(s => s / sum);
 }
 
-function generateTrainingData(): TrainingData {
-  const modelToLabel = { haiku: 0, sonnet: 1, opus: 2 } as const;
-  const distribution = { haiku: 0, sonnet: 0, opus: 0 };
-
-  const samples = syntheticSamples.map((sample) => {
-    distribution[sample.model]++;
-    return {
-      prompt: sample.prompt,
-      features: extractTrainingFeatures(sample.prompt),
-      label: modelToLabel[sample.model],
-      reasoning: sample.reasoning,
-    };
+function predict(weights: number[][], features: number[]): number[] {
+  const scores = weights.map(w => {
+    let s = w[0];
+    for (let i = 0; i < features.length; i++) s += w[i + 1] * features[i];
+    return 1 / (1 + Math.exp(-s));
   });
-
-  return {
-    samples,
-    metadata: {
-      totalSamples: samples.length,
-      distribution,
-      generatedAt: new Date().toISOString(),
-    },
-  };
+  return softmax(scores);
 }
 
-function trainLogisticRegression(data: TrainingData): number[][] {
-  const numFeatures = 5;
-  const numClasses = 3;
-  const learningRate = 0.01;
-  const iterations = 200;
+function train(examples: Array<{ features: number[]; label: 0 | 1 | 2 }>): number[][] {
+  const n = FEATURE_NAMES.length;
+  const weights: number[][] = Array(3).fill(null).map(() => Array(n + 1).fill(0));
+  const lr = 0.1;
 
-  // Initialize weights (bias + features) for each class
-  const weights: number[][] = Array(numClasses)
-    .fill(0)
-    .map(() => Array(numFeatures + 1).fill(0));
-
-  for (let iter = 0; iter < iterations; iter++) {
-    for (const sample of data.samples) {
-      const features = [
-        1, // bias
-        sample.features.wordCount,
-        sample.features.hasQuestion,
-        sample.features.hasActionVerb,
-        sample.features.hasComplexSignal,
-        sample.features.estimatedTokens,
-      ];
-
-      // Compute scores for all classes
-      const scores = weights.map((w) => {
-        let score = 0;
-        for (let i = 0; i < features.length; i++) {
-          score += w[i] * features[i];
-        }
-        return 1 / (1 + Math.exp(-score)); // sigmoid
-      });
-
-      // Softmax
-      const expScores = scores.map(Math.exp);
-      const sumExp = expScores.reduce((a, b) => a + b, 0);
-      const probs = expScores.map((s) => s / sumExp);
-
-      // Gradient descent
-      for (let c = 0; c < numClasses; c++) {
-        const target = sample.label === c ? 1 : 0;
-        const error = probs[c] - target;
-
-        for (let f = 0; f < features.length; f++) {
-          weights[c][f] -= learningRate * error * features[f];
+  for (let iter = 0; iter < 500; iter++) {
+    for (const ex of examples) {
+      const probs = predict(weights, ex.features);
+      const withBias = [1, ...ex.features];
+      for (let c = 0; c < 3; c++) {
+        const error = probs[c] - (ex.label === c ? 1 : 0);
+        for (let f = 0; f < withBias.length; f++) {
+          weights[c][f] -= lr * error * withBias[f];
         }
       }
     }
   }
-
   return weights;
 }
 
-function main() {
-  console.log("🔨 Generating baseline training data...");
-  const trainingData = generateTrainingData();
-
-  console.log(`   Total samples: ${trainingData.metadata.totalSamples}`);
-  console.log(`   Distribution: haiku=${trainingData.metadata.distribution.haiku}, sonnet=${trainingData.metadata.distribution.sonnet}, opus=${trainingData.metadata.distribution.opus}`);
-
-  console.log("\n🎓 Training baseline model...");
-  const weights = trainLogisticRegression(trainingData);
-
-  console.log("   Training complete!\n");
-
-  // Test on training data (sanity check)
-  let correct = 0;
-  for (const sample of trainingData.samples) {
-    const features = [
-      sample.features.wordCount,
-      sample.features.hasQuestion,
-      sample.features.hasActionVerb,
-      sample.features.hasComplexSignal,
-      sample.features.estimatedTokens,
-    ];
-
-    const scores = weights.map((w) => {
-      let score = w[0]; // bias
-      for (let i = 0; i < features.length; i++) {
-        score += w[i + 1] * features[i];
-      }
-      return 1 / (1 + Math.exp(-score));
-    });
-
-    const expScores = scores.map(Math.exp);
-    const sumExp = expScores.reduce((a, b) => a + b, 0);
-    const probs = expScores.map((s) => s / sumExp);
-
-    const predicted = probs.indexOf(Math.max(...probs));
-    if (predicted === sample.label) correct++;
-  }
-
-  const accuracy = correct / trainingData.samples.length;
-  console.log(`📊 Training accuracy: ${(accuracy * 100).toFixed(1)}% (${correct}/${trainingData.samples.length})`);
-
-  // Save baseline model
-  const baseline = {
-    weights,
-    metadata: {
-      ...trainingData.metadata,
-      trainingAccuracy: accuracy,
-      features: ["wordCount", "hasQuestion", "hasActionVerb", "hasComplexSignal", "estimatedTokens"],
-      version: "1.0.0",
-    },
+// Build training examples from labeled cases
+const examples = TRAINING_CASES.map(c => {
+  const req = {
+    model: "claude-sonnet-4-6",
+    messages: [{ role: "user" as const, content: c.prompt }],
+    tools: (c.tools ?? []).map(name => ({ name, description: name, input_schema: { type: "object" as const, properties: {} } })),
+    max_tokens: c.maxTokens ?? 1024,
   };
+  const f = extractFeatures(req);
+  if (c.priorToolCalls !== undefined) (f as any).priorToolCallCount = c.priorToolCalls;
+  if (c.hasErrorOutput !== undefined) (f as any).hasErrorOutput = c.hasErrorOutput;
+  return { features: featurize(f), label: c.label };
+});
 
-  const outputPath = join(import.meta.dirname, "..", "models", "baseline.json");
-  writeFileSync(outputPath, JSON.stringify(baseline, null, 2));
+console.log(`🔨 Training on ${examples.length} examples...`);
+const weights = train(examples);
 
-  console.log(`\n✅ Baseline model saved to: models/baseline.json`);
-  console.log(`   Use this as fallback when user has <10 training samples\n`);
+// Measure training accuracy
+let correct = 0;
+for (const ex of examples) {
+  const probs = predict(weights, ex.features);
+  if (probs.indexOf(Math.max(...probs)) === ex.label) correct++;
 }
+const accuracy = correct / examples.length;
 
-main();
+const baseline = {
+  weights,
+  metadata: {
+    totalSamples: examples.length,
+    trainingAccuracy: accuracy,
+    features: FEATURE_NAMES,
+    version: "2.0.0",
+  },
+};
+
+const outPath = join(import.meta.dirname, "..", "models", "baseline.json");
+writeFileSync(outPath, JSON.stringify(baseline, null, 2));
+
+const labels = ["haiku", "sonnet", "opus"];
+const dist = [0, 0, 0];
+examples.forEach(e => dist[e.label]++);
+
+console.log(`✓ Baseline written to models/baseline.json`);
+console.log(`  Training accuracy: ${(accuracy * 100).toFixed(1)}% (${correct}/${examples.length})`);
+console.log(`  Distribution: ${labels.map((l, i) => `${l}=${dist[i]}`).join(", ")}`);
+console.log(`  Features (${FEATURE_NAMES.length}): ${FEATURE_NAMES.join(", ")}`);

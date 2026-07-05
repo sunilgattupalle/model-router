@@ -304,6 +304,77 @@ tbody tr:hover {
   margin-left: 0.5rem;
 }
 
+/* Live indicator */
+.live-dot {
+  display: inline-block;
+  font-size: 0.8rem;
+  margin-left: 1rem;
+  vertical-align: middle;
+}
+.live-dot.connected { color: var(--success); }
+.live-dot.disconnected { color: var(--warning); }
+
+/* Live row highlight */
+.row-live { background: rgba(59, 130, 246, 0.15); transition: background 2s ease; }
+.row-visible { }
+
+/* Bar chart */
+.bar-track {
+  height: 6px;
+  background: var(--bg-primary);
+  border-radius: 3px;
+  margin: 0.4rem 0;
+  overflow: hidden;
+}
+.bar-fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.4s ease;
+}
+.bar-haiku  { background: var(--success); }
+.bar-sonnet { background: var(--accent); }
+.bar-opus   { background: var(--warning); }
+
+/* Model badges with tier colors */
+.badge-haiku  { background: rgba(16,185,129,0.2); color: var(--success); }
+.badge-sonnet { background: rgba(59,130,246,0.2); color: var(--accent); }
+.badge-opus   { background: rgba(245,158,11,0.2); color: var(--warning); }
+
+/* Turn type pill */
+.turn-type {
+  font-size: 0.7rem;
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  padding: 0.15rem 0.4rem;
+  border-radius: 3px;
+  font-family: monospace;
+}
+
+/* Rule cell truncation */
+.rule-cell {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+/* Toggle label */
+.toggle-label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
 footer {
   text-align: center;
   padding: 2rem;

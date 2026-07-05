@@ -15,6 +15,12 @@ models:
     vertex: claude-3-5-sonnet@20241022
     cost_per_1k_input: 0.003
     cost_per_1k_output: 0.015
+  sonnet5:
+    anthropic: claude-sonnet-5
+    bedrock: global.anthropic.claude-sonnet-5
+    vertex: claude-3-5-sonnet@20241022
+    cost_per_1k_input: 0.003
+    cost_per_1k_output: 0.015
   opus:
     anthropic: claude-opus-4-6
     bedrock: global.anthropic.claude-opus-4-6-v1
@@ -39,7 +45,9 @@ rules:
     model: sonnet
 
 routing:
-  strategy: rule-based  # Options: rule-based, ml-classifier, llm-routing, hybrid
+  strategy: hybrid     # Options: rule-based, ml-classifier, llm-routing, hybrid
+  threshold: 0.5       # 0.0 = quality-biased (always upgrade), 1.0 = cost-biased (never upgrade)
+  fallback: sonnet
   # For llm-routing only:
   # llm_api_key: YOUR_API_KEY
   # llm_endpoint: https://api.anthropic.com/v1/messages
@@ -51,3 +59,19 @@ escalation:
     - api_error
     - empty_response
     - timeout
+
+# Policy layer (Phase 3): enforce tier limits and budgets
+# Uncomment and configure as needed.
+#policy:
+#  max_tier: sonnet          # Global cap: never use opus
+#  min_tier: haiku           # Global floor: never below haiku
+#  monthly_budget_usd: 50.0  # Global monthly budget (downgrades to haiku when hit)
+#  users:
+#    alice@example.com:
+#      max_tier: opus        # Alice can use opus
+#      monthly_budget_usd: 20.0
+#    bob@example.com:
+#      max_tier: sonnet      # Bob is capped at sonnet
+#  projects:
+#    my-project:
+#      min_tier: sonnet      # This project always gets at least sonnet

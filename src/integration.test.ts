@@ -33,10 +33,10 @@ describe("integration", () => {
     expect(decision.model).toBe("haiku");
 
     let attempts = 0;
-    const mockExecute = async (modelId: string) => {
+    const mockExecute = async (_modelId: string) => {
       attempts++;
-      // Fail on haiku, succeed on sonnet
-      if (modelId.includes("haiku")) {
+      // Fail on first attempt (haiku), succeed on second (sonnet)
+      if (attempts === 1) {
         return { success: false, tokensUsed: 50, latencyMs: 100 };
       }
       return { success: true, tokensUsed: 500, latencyMs: 800 };

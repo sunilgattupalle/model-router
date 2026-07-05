@@ -80,6 +80,18 @@ async function validateClassifier(): Promise<ValidationResult> {
       hasActionVerb: hasAction,
       hasComplexSignal: hasComplex,
       estimatedTokens: row.prompt_tokens,
+      toolNames: [],
+      hasEditTool: false,
+      hasBashTool: false,
+      hasSearchTool: false,
+      toolCount: 0,
+      turnDepth: 0,
+      isFirstTurn: true,
+      priorToolCallCount: 0,
+      maxTokensRequested: 1024,
+      hasErrorOutput: false,
+      hasTestOutput: false,
+      fileCount: 0,
     };
 
     const prediction = await classifier.route(features);

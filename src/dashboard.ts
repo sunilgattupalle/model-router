@@ -3,9 +3,30 @@ import http from "http";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
-import { getStats } from "./stats.js";
+import { getStats, formatPrometheus } from "./stats.js";
 import { getDb } from "./db.js";
 import { getConfig } from "./router.js";
+
+// SSE client registry for live routing log push
+const sseClients = new Set<http.ServerResponse>();
+
+export function pushDecisionEvent(decision: {
+  model: string;
+  rule: string;
+  tokens: number;
+  confidence: number;
+  turnType?: string;
+}): void {
+  if (sseClients.size === 0) return;
+  const data = JSON.stringify({ ...decision, timestamp: Date.now() });
+  for (const client of sseClients) {
+    try {
+      client.write(`data: ${data}\n\n`);
+    } catch {
+      sseClients.delete(client);
+    }
+  }
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -37,17 +58,40 @@ function jsonError(res: http.ServerResponse, status: number, message: string): v
   res.end(JSON.stringify({ error: message }));
 }
 
+// Basic auth — only enabled when DASHBOARD_PASSWORD env var is set
+const DASHBOARD_PASSWORD = process.env.DASHBOARD_PASSWORD;
+
+function checkAuth(req: http.IncomingMessage, res: http.ServerResponse): boolean {
+  if (!DASHBOARD_PASSWORD) return true; // auth disabled
+
+  const auth = req.headers["authorization"] || "";
+  if (auth.startsWith("Basic ")) {
+    const decoded = Buffer.from(auth.slice(6), "base64").toString();
+    const [, pass] = decoded.split(":");
+    if (pass === DASHBOARD_PASSWORD) return true;
+  }
+
+  res.writeHead(401, {
+    "WWW-Authenticate": 'Basic realm="Model Router Dashboard"',
+    "Content-Type": "text/plain",
+  });
+  res.end("Unauthorized");
+  return false;
+}
+
 const server = http.createServer((req, res) => {
   // CORS headers for development
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
 
   if (req.method === "OPTIONS") {
     res.writeHead(200);
     res.end();
     return;
   }
+
+  if (!checkAuth(req, res)) return;
 
   // API endpoints
   if (req.url === "/api/stats") {
@@ -121,6 +165,44 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (req.url === "/metrics") {
+    try {
+      const stats = getStats();
+      res.writeHead(200, { "Content-Type": "text/plain; version=0.0.4; charset=utf-8" });
+      res.end(formatPrometheus(stats));
+    } catch (err) {
+      jsonError(res, 500, `Failed to get metrics: ${(err as Error).message}`);
+    }
+    return;
+  }
+
+  if (req.url?.startsWith("/api/daily")) {
+    try {
+      const stats = getStats();
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(stats.daily));
+    } catch (err) {
+      jsonError(res, 500, `Failed to get daily stats: ${(err as Error).message}`);
+    }
+    return;
+  }
+
+  if (req.url?.startsWith("/api/strategy-stats")) {
+    try {
+      const stats = getStats();
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        strategyStats: stats.strategyStats,
+        escalationTrend: stats.escalationTrend,
+        savingsPct: stats.savingsPct,
+        estimatedSavings: stats.estimatedSavings,
+      }));
+    } catch (err) {
+      jsonError(res, 500, `Failed to get strategy stats: ${(err as Error).message}`);
+    }
+    return;
+  }
+
   if (req.url === "/api/current-model") {
     try {
       const raw = fs.readFileSync(SETTINGS_PATH, "utf-8");
@@ -133,6 +215,21 @@ const server = http.createServer((req, res) => {
       console.error("Error in /api/current-model:", err);
       jsonError(res, 500, `Failed to read current model: ${(err as Error).message}`);
     }
+    return;
+  }
+
+  // SSE live routing log
+  if (req.url === "/events") {
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      "Connection": "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+    res.write(": connected\n\n");
+    sseClients.add(res);
+
+    req.on("close", () => sseClients.delete(res));
     return;
   }
 

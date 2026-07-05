@@ -10,16 +10,10 @@
   <header>
     <h1>🤖 Model Router Dashboard</h1>
     <p>Real-time routing analytics and decision tracking</p>
+    <span id="live-indicator" class="live-dot disconnected" title="Live feed status">⬤ connecting…</span>
   </header>
 
   <main>
-    <!-- Current Model Indicator -->
-    <section class="current-model-card">
-      <h3>Active Model</h3>
-      <div id="current-model" class="current-model-value">-</div>
-      <p class="current-model-hint">Read from ~/.claude/settings.json</p>
-    </section>
-
     <!-- Stats Overview -->
     <section class="stats-grid">
       <div class="stat-card">
@@ -29,6 +23,14 @@
       <div class="stat-card">
         <h3>Total Cost</h3>
         <div class="stat-value" id="total-cost">-</div>
+      </div>
+      <div class="stat-card">
+        <h3>Savings vs Opus</h3>
+        <div class="stat-value" id="savings">-</div>
+      </div>
+      <div class="stat-card">
+        <h3>Routing Accuracy</h3>
+        <div class="stat-value" id="routing-accuracy">-</div>
       </div>
       <div class="stat-card">
         <h3>Escalation Rate</h3>
@@ -42,15 +44,20 @@
 
     <!-- Model Breakdown -->
     <section class="card">
-      <h2>Model Usage</h2>
+      <h2>Model Distribution</h2>
       <div id="model-breakdown" class="breakdown-grid"></div>
     </section>
 
-    <!-- Recent Decisions -->
+    <!-- Live Routing Log -->
     <section class="card">
       <div class="section-header">
-        <h2>Recent Decisions</h2>
-        <button id="refresh-btn" class="btn-secondary">↻ Refresh</button>
+        <h2>Live Routing Log</h2>
+        <div class="header-actions">
+          <label class="toggle-label">
+            <input type="checkbox" id="live-toggle" checked> Live
+          </label>
+          <button id="refresh-btn" class="btn-secondary">↻ Refresh history</button>
+        </div>
       </div>
       <div class="table-container">
         <table id="decisions-table">
@@ -58,15 +65,17 @@
             <tr>
               <th>Time</th>
               <th>Model</th>
+              <th>Turn</th>
               <th>Rule</th>
               <th>Tokens</th>
+              <th>Conf</th>
               <th>Status</th>
               <th>Latency</th>
               <th>Cost</th>
             </tr>
           </thead>
           <tbody id="decisions-body">
-            <tr><td colspan="7" class="loading">Loading...</td></tr>
+            <tr><td colspan="9" class="loading">Loading…</td></tr>
           </tbody>
         </table>
       </div>
@@ -80,7 +89,7 @@
   </main>
 
   <footer>
-    <p>Auto-refreshes every 10 seconds • Last updated: <span id="last-updated">-</span></p>
+    <p>Live via SSE • History refreshes every 30s • Last updated: <span id="last-updated">-</span></p>
   </footer>
 
   <script src="dashboard.js"></script>

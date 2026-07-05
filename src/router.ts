@@ -1,6 +1,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { parse } from "yaml";
+import type { PolicyConfig } from "./policy.js";
 
 export interface RoutingRule {
   name: string;
@@ -20,7 +21,17 @@ export interface Config {
     cost_per_1k_output: number
   }>;
   rules: RoutingRule[];
+  routing?: {
+    strategy: "rule-based" | "ml-classifier" | "llm-routing" | "hybrid";
+    llm_api_key?: string;
+    llm_endpoint?: string;
+    fallback?: string;
+    threshold?: number;
+    shadow_strategy?: "rule-based" | "ml-classifier" | "hybrid";
+    shadow_rate?: number; // 0.0–1.0 fraction of traffic to shadow-route
+  };
   escalation: { enabled: boolean; max_depth: number; triggers: string[] };
+  policy?: PolicyConfig;
 }
 
 export interface RequestFeatures {
