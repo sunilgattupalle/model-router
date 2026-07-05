@@ -1,68 +1,43 @@
-import { BedrockRuntimeClient, InvokeModelCommand, InvokeModelWithResponseStreamCommand } from "@aws-sdk/client-bedrock-runtime";
-import { type Config } from "../router.js";
+import AnthropicBedrock from "@anthropic-ai/bedrock-sdk";
 
-export interface BedrockMessage {
-  role: "user" | "assistant";
-  content: string;
-}
+let client: AnthropicBedrock | null = null;
 
-export interface BedrockRequest {
-  model: string;
-  messages: BedrockMessage[];
-  max_tokens?: number;
-  stream?: boolean;
-  tools?: unknown[];
-  system?: string;
-}
-
-export interface BedrockResponse {
-  content: Array<{ type: string; text?: string }>;
-  usage: { input_tokens: number; output_tokens: number };
-}
-
-let client: BedrockRuntimeClient | null = null;
-
-export function getBedrockClient(region: string): BedrockRuntimeClient {
+export function getBedrockClient(region: string): AnthropicBedrock {
   if (!client) {
-    client = new BedrockRuntimeClient({ region });
+    client = new AnthropicBedrock({ awsRegion: region });
   }
   return client;
 }
 
 export async function invokeBedrockModel(
-  request: BedrockRequest,
+  request: {
+    model: string;
+    messages: Array<{ role: "user" | "assistant"; content: string }>;
+    max_tokens?: number;
+    stream?: boolean;
+    tools?: unknown[];
+    system?: string;
+  },
   region: string,
   isStreaming: boolean
-): Promise<BedrockResponse | ReadableStream<Uint8Array>> {
+) {
   const client = getBedrockClient(region);
 
-  const body = JSON.stringify({
-    messages: request.messages,
-    max_tokens: request.max_tokens || 1024,
-    system: request.system,
-    tools: request.tools,
-  });
-
   if (isStreaming) {
-    const command = new InvokeModelWithResponseStreamCommand({
-      modelId: request.model,
-      contentType: "application/json",
-      accept: "application/json",
-      body,
+    return client.messages.stream({
+      model: request.model as never,
+      messages: request.messages as never,
+      max_tokens: request.max_tokens || 1024,
+      system: request.system,
+      ...(request.tools && { tools: request.tools as never }),
     });
-
-    const response = await client.send(command);
-    return response.body as ReadableStream<Uint8Array>;
   } else {
-    const command = new InvokeModelCommand({
-      modelId: request.model,
-      contentType: "application/json",
-      accept: "application/json",
-      body,
+    return client.messages.create({
+      model: request.model as never,
+      messages: request.messages as never,
+      max_tokens: request.max_tokens || 1024,
+      system: request.system,
+      ...(request.tools && { tools: request.tools as never }),
     });
-
-    const response = await client.send(command);
-    const responseBody = Buffer.from(response.body).toString("utf-8");
-    return JSON.parse(responseBody) as BedrockResponse;
   }
 }

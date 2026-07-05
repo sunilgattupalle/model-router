@@ -1,4 +1,4 @@
-backend: anthropic  # Options: anthropic, bedrock, vertex
+backend: bedrock  # Options: anthropic, bedrock, vertex
 region: us-west-2  # For Bedrock
 
 models:

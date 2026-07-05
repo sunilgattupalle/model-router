@@ -117,7 +117,7 @@ async function handleBedrockRequest(
     const cfg = getConfig();
     const modelCfg = cfg.models[modelName];
 
-    if (isStreaming && result instanceof ReadableStream) {
+    if (isStreaming) {
       res.writeHead(200, {
         "content-type": "text/event-stream",
         "cache-control": "no-cache",
@@ -125,38 +125,14 @@ async function handleBedrockRequest(
       });
 
       let outputTokens = 0;
-      let buffer = "";
-      const reader = result.getReader();
-      const decoder = new TextDecoder();
 
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
+      for await (const event of result as any) {
+        const sseData = `data: ${JSON.stringify(event)}\n\n`;
+        res.write(sseData);
 
-          const chunk = decoder.decode(value);
-          res.write(chunk);
-
-          buffer += chunk;
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
-
-          for (const line of lines) {
-            if (!line.startsWith("data: ")) continue;
-            const data = line.slice(6).trim();
-            if (data === "[DONE]") continue;
-            try {
-              const event = JSON.parse(data);
-              if (event.type === "content_block_delta" && event.delta?.type === "text_delta") {
-                outputTokens++;
-              } else if (event.type === "message_delta" && event.usage?.output_tokens) {
-                outputTokens = event.usage.output_tokens;
-              }
-            } catch { /* partial chunk */ }
-          }
+        if (event.type === "message_delta" && event.usage?.output_tokens) {
+          outputTokens = event.usage.output_tokens;
         }
-      } finally {
-        reader.releaseLock();
       }
 
       res.end();
@@ -169,18 +145,12 @@ async function handleBedrockRequest(
         costUsd: modelCfg ? (outputTokens / 1000) * modelCfg.cost_per_1k_output : 0,
       });
       console.log(`[Router] ✓ ${outputTokens} tokens, ${latency}ms`);
-    } else if (result && typeof result === "object" && "content" in result) {
-      const bedrockResponse = result as { content: Array<{ text?: string }>; usage: { output_tokens: number } };
+    } else {
+      const bedrockResponse = result as any;
       const tokensUsed = bedrockResponse.usage?.output_tokens || 0;
-      const responseText = bedrockResponse.content.map(c => c.text || "").join("");
-
-      const anthropicResponse = {
-        content: [{ type: "text", text: responseText }],
-        usage: { input_tokens: 0, output_tokens: tokensUsed },
-      };
 
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify(anthropicResponse));
+      res.end(JSON.stringify(bedrockResponse));
 
       logOutcome({
         decisionId,
