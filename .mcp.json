@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "clean": {
+      "type": "sse",
+      "url": "https://api.tryclean.ai/mcp/sse",
+      "headers": {
+        "Authorization": "Bearer clean_sk_prod_50f89e401a168398cae150837121fce7567648e0816c2ec2e18eda0458b00021",
+        "X-Clean-Slug": "personal-user3y5maeeq"
+      }
+    }
+  }
+}

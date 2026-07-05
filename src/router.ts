@@ -9,7 +9,16 @@ export interface RoutingRule {
 }
 
 export interface Config {
-  models: Record<string, { id: string; cost_per_1k_input: number; cost_per_1k_output: number }>;
+  backend?: string;
+  region?: string;
+  models: Record<string, {
+    anthropic?: string;
+    bedrock?: string;
+    vertex?: string;
+    id?: string;
+    cost_per_1k_input: number;
+    cost_per_1k_output: number
+  }>;
   rules: RoutingRule[];
   escalation: { enabled: boolean; max_depth: number; triggers: string[] };
 }
@@ -49,16 +58,28 @@ export function route(features: RequestFeatures): RoutingDecision {
 
   for (const rule of cfg.rules) {
     if (matchesRule(rule, features)) {
+      const modelId = getModelId(rule.model, cfg.backend || "anthropic", cfg.models);
       return {
         model: rule.model,
-        modelId: cfg.models[rule.model].id,
+        modelId,
         rule: rule.name,
         confidence: rule.name === "default" ? 0.5 : 0.8,
       };
     }
   }
 
-  return { model: "sonnet", modelId: cfg.models.sonnet.id, rule: "fallback", confidence: 0.5 };
+  const modelId = getModelId("sonnet", cfg.backend || "anthropic", cfg.models);
+  return { model: "sonnet", modelId, rule: "fallback", confidence: 0.5 };
+}
+
+function getModelId(modelName: string, backend: string, models: Config["models"]): string {
+  const model = models[modelName];
+  if (!model) throw new Error(`Unknown model: ${modelName}`);
+
+  const id = model[backend as keyof typeof model] as string | undefined;
+  if (!id && !model.id) throw new Error(`No model ID for ${modelName} on backend ${backend}`);
+
+  return id || model.id || "";
 }
 
 export function escalate(currentModel: string): string | null {

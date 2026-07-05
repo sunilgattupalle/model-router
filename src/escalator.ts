@@ -32,7 +32,7 @@ export async function executeWithEscalation(
       confidence: attempt === 0 ? 0.8 : 0.6,
     });
 
-    const result = await execute(modelConfig.id);
+    const result = await execute(modelConfig.id || "");
 
     const costUsd =
       (result.tokensUsed / 1000) * modelConfig.cost_per_1k_output;

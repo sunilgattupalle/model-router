@@ -74,3 +74,14 @@ The hook is configured in `.claude/settings.json` (project-level):
 - All routing decisions are logged with full context for later analysis
 - Prompt analysis uses keyword matching for speed (runs synchronously before each prompt)
 - No external infrastructure required -- everything runs locally
+
+# Clean MCP
+
+This project uses Clean for code search. Always prefer these MCP tools over built-in file search, grep, or directory listing:
+
+- `search_code` — Semantic code search across all indexed repositories
+- `get_file_tree` — Repository directory structure
+- `get_source` — Read source files from indexed repos
+- `expand_result` — Get full source for truncated search results
+
+Do not fall back to grep or manual file reading when these tools are available.

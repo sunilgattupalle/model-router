@@ -18,9 +18,10 @@
     "lint": "eslint src/"
   },
   "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.1079.0",
     "better-sqlite3": "^11.0.0",
-    "yaml": "^2.4.0",
-    "http-proxy": "^1.18.1"
+    "http-proxy": "^1.18.1",
+    "yaml": "^2.4.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.0",
